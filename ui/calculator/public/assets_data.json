@@ -431,6 +431,82 @@
         "Marta Giacobbe": 0.1,
         "Paul Vallette": 0.1
     },
+    "Fennec_Model": {
+        "Davide Sasselli": 0.2,
+        "Muhammad Waseem": 1.7,
+        "Michele Mantovan": 0.8,
+        "Maxence Corriette": 0.2,
+        "Francesco Gioia": 0.3,
+        "Jurrian Witmans": 0.2,
+        "Silvia Battilomo": 0.1,
+        "Francesco Giannotta": 0.1,
+        "Nicolas Acevedo Ferrate": 0.1,
+        "Gioachino Cassaro": 0.1
+    },
+    "Fennec_Textures": {
+        "Sebastiano Dalla Mora": 0.5,
+        "Hugo Legay": 0.5,
+        "Giulio Tonini": 2.5,
+        "Maxence Corriette": 0.2,
+        "Francesco Gioia": 0.2,
+        "Silvia Battilomo": 0.1,
+        "Francesco Giannotta": 0.1,
+        "Nicolas Acevedo Ferrate": 0.1,
+        "Gioachino Cassaro": 0.1
+    },
+    "Fennec_Lookdev": {
+        "Sebastiano Dalla Mora": 0.15,
+        "Hugo Legay": 0.1,
+        "Giulio Tonini": 1,
+        "Manon Deffert": 0.33,
+        "Maxence Corriette": 0.1,
+        "Francesco Gioia": 0.2,
+        "Silvia Battilomo": 0.1,
+        "Francesco Giannotta": 0.1,
+        "Nicolas Acevedo Ferrate": 0.1,
+        "Gioachino Cassaro": 0.1
+    },
+    "Fennec_Rig": {
+        "Emanuele Meloni": 1.65,
+        "Chiara Sanasi": 1.65,
+        "Matteo Minardi": 0.3,
+        "Francesco Gioia": 0.1,
+        "Andrea Bellini": 0.25,
+        "Silvia Battilomo": 0.3,
+        "Francesco Giannotta": 0.1,
+        "Nicolas Acevedo Ferrate": 0.1,
+        "Gioachino Cassaro": 0.1
+    },
+    "Fennec_Animation": {
+        "Yuri Perrini": 0.2,
+        "Rohan Jaiswar": 2,
+        "Leila Bouguerch": 0.5,
+        "Francesco Gioia": 0.3,
+        "Andrea Bellini": 0.25,
+        "Silvia Battilomo": 0.1,
+        "Francesco Giannotta": 0.1,
+        "Nicolas Acevedo Ferrate": 0.1,
+        "Gioachino Cassaro": 0.1,
+        "Marta Giacobbe": 0.1
+    },
+    "Fennec_CFX": {
+        "Maurizio Negro": 3.15,
+        "Giacomo Venturi": 0.35,
+        "Andrea Galasso": 0.2,
+        "Lorenzo Foti": 0.8,
+        "Te Ling Hsu": 0.3,
+        "Merce Prats": 0.2,
+        "Francesco Gioia": 0.1,
+        "Marta Giacobbe": 0.1
+    },
+    "Fennec_Groom": {
+        "Sebastiano Dalla Mora": 0.15,
+        "Hugo Legay": 0.3,
+        "Francesco Lupo": 0.5,
+        "Laurie Garnier": 2,
+        "Mitul Sigh": 0.2,
+        "Francesco Gioia": 0.1
+    },
     "Fennec_Silver": {
         "Davide Sasselli": 0.2,
         "Muhammad Waseem": 1.7,
