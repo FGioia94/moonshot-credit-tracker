@@ -25,6 +25,8 @@ class Store:
     def __init__(self, data_file, state_file, backup_dir, env_file=kitsu.ENV_FILE):
         self.data_file, self.state_file = Path(data_file), Path(state_file)
         self.backup_dir, self.env_file = Path(backup_dir), Path(env_file)
+        self.login_file = self.state_file.with_name("login.json")
+        self.session = None  # login typed in the page
         self.lock = threading.RLock()
         self.sync_error = None
         self.last_attempt = 0
@@ -65,8 +67,31 @@ class Store:
                 self.write(self.state_file, new_state, "\n")
             return changes
 
+    def config(self):
+        if self.session is None:
+            self.session = kitsu.read_login(self.login_file)
+        return self.session or kitsu.load_config(self.env_file)
+
     def client(self):
-        return kitsu.Kitsu(kitsu.load_config(self.env_file))
+        return kitsu.Kitsu(self.config())
+
+    def login(self, body):
+        config = {"KITSU_URL": str(body.get("url") or "").strip(), "KITSU_TOKEN": "",
+                  "KITSU_EMAIL": str(body.get("email") or "").strip(),
+                  "KITSU_PASSWORD": str(body.get("password") or "")}
+        if not kitsu.is_configured(config) or not config["KITSU_URL"].startswith(("http://", "https://")):
+            raise kitsu.KitsuError("Enter the Kitsu address, email and password")
+        role = kitsu.Kitsu(config).role
+        self.login_file.unlink(missing_ok=True)
+        if body.get("remember"):
+            kitsu.save_login(self.login_file, config)
+        self.session, self.sync_error = config, None
+        return {"role": role}
+
+    def logout(self):
+        self.login_file.unlink(missing_ok=True)
+        self.session = None
+        return {}
 
     def sync(self, dry=False):
         projects = self.read()[1]["settings"]["projects"]
@@ -87,6 +112,7 @@ class Store:
         credited = {p for people in data.values() for p, v in people.items() if v}
         people = sorted({p for t in state["tasks"].values() for p in t["people"]})
         assets = sorted({t["asset"] for t in state["tasks"].values()})
+        config = self.config()
         return {
             "data": data,
             "entries": state["entries"],
@@ -102,7 +128,10 @@ class Store:
             "settings": state["settings"],
             "lastSync": state["lastSync"],
             "syncError": self.sync_error,
-            "configured": kitsu.is_configured(kitsu.load_config(self.env_file)),
+            "configured": kitsu.is_configured(config),
+            "kitsuUrl": config["KITSU_URL"],
+            "account": config["KITSU_EMAIL"],
+            "canLogout": self.session is not None,
         }
 
     def auto_sync_forever(self):
@@ -173,6 +202,10 @@ def make_handler(store, port):
 
             def action():
                 body = json.loads(raw or b"{}")
+                if self.path == "/api/login":
+                    return store.login(body)
+                if self.path == "/api/logout":
+                    return store.logout()
                 dry = bool(body.get("dry"))
                 if self.path == "/api/sync":
                     changes = store.sync(dry)

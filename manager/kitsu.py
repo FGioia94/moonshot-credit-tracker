@@ -1,4 +1,6 @@
 """Read-only Kitsu client. It only ever logs in and sends GET requests."""
+import base64
+import ctypes
 import json
 import os
 import urllib.error
@@ -30,17 +32,57 @@ def is_configured(config):
     return bool(config["KITSU_URL"] and (config["KITSU_TOKEN"] or has_login))
 
 
+def _windows_crypt(function, raw):
+    """Encrypt or decrypt with the key of the signed-in Windows user (DPAPI)."""
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("data", ctypes.POINTER(ctypes.c_char))]
+
+    source = Blob(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)),
+                                        ctypes.POINTER(ctypes.c_char)))
+    result = Blob()
+    call = getattr(ctypes.WinDLL("crypt32"), function)
+    if not call(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
+        raise KitsuError("Windows could not read or save the login")
+    try:
+        return ctypes.string_at(result.data, result.size)
+    finally:
+        free = ctypes.WinDLL("kernel32").LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        free(ctypes.cast(result.data, ctypes.c_void_p))
+
+
+def save_login(file, config):
+    if os.name != "nt":
+        raise KitsuError("Remembering the login works only on Windows")
+    secret = _windows_crypt("CryptProtectData", config["KITSU_PASSWORD"].encode())
+    file.write_text(json.dumps({"url": config["KITSU_URL"], "email": config["KITSU_EMAIL"],
+                                "password": base64.b64encode(secret).decode()}), encoding="utf-8")
+
+
+def read_login(file):
+    """The remembered login, or None if there is none this Windows user can read."""
+    try:
+        saved = json.loads(file.read_text(encoding="utf-8"))
+        secret = _windows_crypt("CryptUnprotectData", base64.b64decode(saved["password"]))
+        return {"KITSU_URL": saved["url"], "KITSU_TOKEN": "",
+                "KITSU_EMAIL": saved["email"], "KITSU_PASSWORD": secret.decode()}
+    except (OSError, ValueError, KeyError, AttributeError, KitsuError):
+        return None
+
+
 class Kitsu:
     def __init__(self, config):
         if not is_configured(config):
-            raise KitsuError("Kitsu is not configured: fill in manager/.env")
+            raise KitsuError("Log in to Kitsu first")
         base = config["KITSU_URL"].rstrip("/")
         self.base = base if base.endswith("/api") else base + "/api"
         self.token = config["KITSU_TOKEN"]
+        self.role = None
         if not self.token:
             answer = self._request("/auth/login", {
                 "email": config["KITSU_EMAIL"], "password": config["KITSU_PASSWORD"]})
             self.token = answer.get("access_token")
+            self.role = (answer.get("user") or {}).get("role")
             if not self.token:
                 raise KitsuError("Kitsu refused the login")
 
@@ -57,8 +99,10 @@ class Kitsu:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
+            if path == "/auth/login" and error.code in (400, 401, 403):
+                raise KitsuError("Kitsu did not accept this email and password") from None
             if error.code in (401, 422):
-                raise KitsuError("Kitsu rejected the credentials in manager/.env") from None
+                raise KitsuError("Kitsu no longer accepts this login") from None
             if error.code == 403:
                 raise KitsuError(f"This Kitsu account may not read {path.split('?')[0]}") from None
             raise KitsuError(f"Kitsu answered {error.code} on {path.split('?')[0]}") from None

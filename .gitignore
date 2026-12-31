@@ -182,3 +182,5 @@ cython_debug/
 
 # Credit manager: rolling backups (the named ones in backups/ are kept)
 backups/auto/
+# Credit manager: saved Kitsu login
+manager/login.json

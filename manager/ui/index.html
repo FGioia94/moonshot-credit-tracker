@@ -180,8 +180,7 @@ function globalsPage() {
 }
 
 function kitsuPage() {
-  if (!S.configured) return h('section', {}, h('h2', {}, 'Connect Kitsu'),
-    h('p', {}, 'Copy manager/.env.example to manager/.env, fill in the Kitsu address and a bot token, then reload this page. The file stays on this computer.'))
+  if (!S.configured) return loginBox()
   const set = S.settings, minutes = h('input', { type: 'number', min: 1, max: 1440, value: set.minutes })
   const auto = h('input', { type: 'checkbox', checked: set.autoSync })
   const alias = (tableName) => (row) => h('tr', {}, h('td', {}, row.kitsu),
@@ -193,7 +192,9 @@ function kitsuPage() {
     h('section', {}, h('h2', {}, 'Productions'),
       projects ? projects.map((p) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set.projects.includes(p.id),
         onchange: (e) => act({ op: 'settings', projects: e.target.checked ? [...set.projects, p.id] : set.projects.filter((i) => i !== p.id) }) }), p.name))
-        : h('button', { onclick: async () => { try { projects = await api('/api/projects'); render() } catch (e) { say(e.message, true) } } }, `Choose productions (${set.projects.length} selected)`)),
+        : h('button', { onclick: loadProjects }, `Choose productions (${set.projects.length} selected)`)),
+    S.canLogout && h('section', {}, h('div', { className: 'row' }, `Logged in to Kitsu as ${S.account}`,
+      h('button', { onclick: async () => { await api('/api/logout', {}); projects = preview = null; await load() } }, 'Log out'))),
     h('section', {}, h('h2', {}, 'Automatic update'),
       h('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); act({ op: 'settings', autoSync: auto.checked, minutes: Number(minutes.value) }) } },
         h('label', { className: 'check' }, auto, 'Update from Kitsu while this tool is open, every'), minutes, 'minutes', h('button', {}, 'Save')),
@@ -208,6 +209,29 @@ function kitsuPage() {
       })) : h('p', { className: 'muted' }, 'They appear after the first update.')),
     S.people.length > 0 && h('section', {}, h('details', { open: S.people.some((p) => p.new) }, h('summary', {}, `People (${S.people.length})`), table(['In Kitsu', 'In the JSON', ''], S.people.map(alias('people'))))),
     S.assets.length > 0 && h('section', {}, h('details', {}, h('summary', {}, `Assets (${S.assets.length})`), table(['In Kitsu', 'In the JSON', ''], S.assets.map(alias('assets'))))))
+}
+async function loadProjects() {
+  try { projects = await api('/api/projects'); render() } catch (e) { say(e.message, true) }
+}
+function loginBox() {
+  const url = h('input', { type: 'url', value: S.kitsuUrl, required: true, size: 28 })
+  const email = h('input', { type: 'email', required: true, autocomplete: 'username', size: 28 })
+  const password = h('input', { type: 'password', required: true, autocomplete: 'current-password' })
+  const remember = h('input', { type: 'checkbox', checked: true }), go = h('button', { className: 'main' }, 'Log in')
+  return h('section', {}, h('h2', {}, 'Kitsu login'),
+    h('p', { className: 'muted' }, 'Use your normal Kitsu account, as in Moonshot Sync.'),
+    h('form', { onsubmit: async (e) => {
+      e.preventDefault()
+      go.disabled = true
+      try {
+        const { role } = await api('/api/login', { url: url.value, email: email.value, password: password.value, remember: remember.checked })
+        await load()
+        await loadProjects()
+        if (['user', 'vendor', 'client'].includes(role)) say(`This account has the role "${role}" and may not see every task. A manager account is safer.`, true)
+        else say('Logged in')
+      } catch (error) { go.disabled = false; say(error.message, true) }
+    } }, h('div', { className: 'row' }, field('Kitsu address', url), field('Email', email), field('Password', password)),
+      h('label', { className: 'check' }, remember, 'Keep me logged in on this computer'), h('div', { className: 'row' }, go)))
 }
 function previewBox() {
   const line = (c) => c.kind === 'new' ? `New entry ${c.entry}: ${Object.entries(c.people).map(([p, v]) => `${p} ${v}`).join(', ') || 'nobody assigned'}`

@@ -20,9 +20,10 @@ A separate local tool to create and edit `ui/calculator/public/assets_data.json`
 calculator reads. It needs only Python. Start it with `credit_manager.bat` or
 `python manager/server.py`, and it opens at `http://localhost:5180`.
 
-First time: copy `manager/.env.example` to `manager/.env` and fill in the Kitsu address and a bot
-token. Then open **Kitsu**, choose the productions, and press **Check Kitsu**. You see every change
-before it is applied.
+First time: open **Kitsu**, log in with your normal Kitsu account, choose the productions, and press
+**Check Kitsu**. You see every change before it is applied. A remembered login is encrypted for your
+Windows user in `manager/login.json`, which is not committed. `manager/.env` is optional: it can hold
+the Kitsu address, or a service account or bot token.
 
 - Each department becomes one entry per asset (`Cat_Textures`), with everyone assigned at zero. The
   **Kitsu** page shows which task type goes to which entry, and you can change it there.

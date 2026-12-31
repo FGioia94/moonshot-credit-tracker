@@ -1,5 +1,6 @@
 """Run:  python -m unittest discover manager"""
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -41,6 +42,13 @@ class FakeKitsu:
                 self.send_response(200 if ok else 401)
                 self.end_headers()
                 self.wfile.write(body)
+
+            def do_POST(self):
+                sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                ok = sent == {"email": "me@test", "password": "p\u00e0ss"}
+                self.send_response(200 if ok else 400)
+                self.end_headers()
+                self.wfile.write(json.dumps({"access_token": "test", "user": {"role": "admin"}} if ok else {}).encode())
 
             def log_message(self, *args):
                 pass
@@ -100,6 +108,25 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(self.json()["Cat_Animation"], {"Ann Bee": 0.0, "Bob Cee": 0.0, "Gil": 0.2})
         self.assertEqual(core.default_suffix("Lookdev", "Surfacing"), "Lookdev")
         self.assertEqual(core.default_suffix("Surfacing", "Surfacing"), "Surfacing")
+
+    @unittest.skipUnless(os.name == "nt", "the login is remembered with Windows encryption")
+    def test_login_is_remembered_encrypted_until_logout(self):
+        (self.dir / ".env").unlink()
+        url = f"http://127.0.0.1:{self.fake.http.server_port}"
+        self.assertFalse(self.store.view()["configured"])
+        with self.assertRaises(kitsu.KitsuError):
+            self.store.login({"url": url, "email": "me@test", "password": "no", "remember": True})
+        self.assertFalse((self.dir / "login.json").exists())
+        body = {"url": url, "email": "me@test", "password": "p\u00e0ss", "remember": True}
+        self.assertEqual(self.store.login(body), {"role": "admin"})
+        self.assertNotIn("p\u00e0ss", (self.dir / "login.json").read_text(encoding="utf-8"))
+        self.assertNotIn("p\u00e0ss", json.dumps(self.store.view(), ensure_ascii=False))
+        self.fake.task("1", "cat", "tex", ["ann"])
+        restarted = server.Store(self.dir / "data.json", self.dir / "state.json", self.dir / "bk", self.dir / ".env")
+        restarted.sync()
+        self.assertIn("Cat_Textures", self.json())
+        restarted.logout()
+        self.assertFalse(restarted.view()["configured"])
 
     def test_dry_run_writes_nothing(self):
         self.fake.task("1", "cat", "tex", ["ann"])
