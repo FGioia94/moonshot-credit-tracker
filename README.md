@@ -31,6 +31,8 @@ the Kitsu address, or a service account or bot token.
 - Use a Kitsu account that can see every task (manager or higher), otherwise some people are missing.
 - A **global credit** gives a person a fixed credit on every task of a department from a date on.
 - Values typed by hand, in the tool or directly in the file, are never overwritten.
+- **Credit report** shows the calculator above on the current local credits. It needs Node.js the first
+  time, to build it.
 - With the automatic update on, new tasks, assets and assignments arrive while the tool is open.
 - The tool only reads from Kitsu.
 

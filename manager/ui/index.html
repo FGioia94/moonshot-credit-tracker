@@ -28,6 +28,10 @@ label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--t
 table { width: 100%; border-collapse: collapse; } th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 500; }
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); } td.end { text-align: right; } .scroll { overflow-x: auto; }
 input[type=number] { width: 90px; font-variant-numeric: tabular-nums; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+.filters input, .filters select { width: 100%; }
+#report { padding: 0 20px 20px; } #report iframe { width: 100%; height: calc(100vh - 130px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+[hidden] { display: none !important; }
 .split { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 16px; align-items: start; }
 .list { max-height: 65vh; overflow: auto; margin: 10px -8px 0; }
 .list button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-color: transparent; }
@@ -41,12 +45,14 @@ input[type=number] { width: 90px; font-variant-numeric: tabular-nums; }
 <header><h1>Credit Manager</h1><nav id="nav"></nav><span id="status" class="muted"></span>
 <button id="sync" class="main">Check Kitsu</button></header>
 <main id="main"></main>
+<div id="report" hidden><div class="row"><a href="/report/" target="_blank">Open in a separate window</a>
+<button id="refresh" hidden>Credits changed: reload the report</button></div><iframe title="Credit report"></iframe></div>
 <div id="message" role="status"></div>
 <datalist id="names"></datalist>
 <script>
 const $ = (id) => document.getElementById(id)
-const PAGES = { credits: 'Credits', globals: 'Global credits', kitsu: 'Kitsu' }
-let S = null, page = 'credits', selected = '', search = '', filter = 'all', editing = null, preview = null, projects = null, timer
+const PAGES = { credits: 'Credits', globals: 'Global credits', kitsu: 'Kitsu', report: 'Credit report' }
+let S = null, page = 'credits', selected = '', reportData = '', editing = null, preview = null, projects = null, timer
 
 // All text goes through textContent, so names from Kitsu can never become markup.
 function h(tag, props = {}, ...children) {
@@ -80,7 +86,9 @@ async function api(path, body) {
   return answer
 }
 async function load() { S = await api('/api/state'); render() }
+let justEdited = ''
 async function act(body, done) {
+  if (body.entry) justEdited = body.entry
   try {
     const { changes } = await api('/api/op', body)
     await load()
@@ -91,35 +99,57 @@ async function act(body, done) {
 const num = (value) => value.trim() === '' ? NaN : Number(value.replace(',', '.'))
 
 // ---- pages ----
+const NO_FILTERS = { search: '', asset: '', department: '', person: '', status: '', source: '' }
+let F = { ...NO_FILTERS }
+const has = (text, part) => text.toLowerCase().includes(part.trim().toLowerCase())
+const split = (key) => { const at = key.lastIndexOf('_'); return at < 0 ? [key, ''] : [key.slice(0, at), key.slice(at + 1)] }
+function filterBar(shown) {
+  const keys = Object.keys(S.data), unique = (list) => [...new Set(list)].filter(Boolean).sort((a, b) => a.localeCompare(b))
+  const set = (name) => ({ id: `filter-${name}`, [name === 'search' || name === 'person' ? 'oninput' : 'onchange']: (e) => { F[name] = e.target.value; justEdited = ''; render() } })
+  const pick = (name, all, values) => h('select', set(name), options([['', all], ...values], F[name]))
+  return h('section', {}, h('div', { className: 'filters' },
+    field('Search', h('input', { type: 'search', value: F.search, placeholder: 'Entry or person', ...set('search') })),
+    field('Asset', pick('asset', 'All assets', unique(keys.map((k) => split(k)[0])))),
+    field('Department', pick('department', 'All departments', unique(keys.map((k) => split(k)[1])))),
+    field('Person', h('input', { type: 'search', list: 'names', value: F.person, placeholder: 'Anyone', ...set('person') })),
+    field('Credits', pick('status', 'All', [['zero', 'With zeros to fill in'], ['done', 'All filled in'], ['nobody', 'Nobody assigned']])),
+    field('Source', pick('source', 'All', [['kitsu', 'Linked to Kitsu'], ['global', 'With global credits'], ['edited', 'Edited by hand'], ['manual', 'Not in Kitsu']])),
+    h('button', { disabled: Object.values(F).every((v) => !v), onclick: () => { F = { ...NO_FILTERS }; render() } }, 'Clear filters')),
+  h('p', { id: 'count', className: 'muted', style: 'margin: 10px 0 0' }, `${shown.length} of ${keys.length} entries`))
+}
 function creditsPage() {
   const total = (k) => Object.values(S.data[k]).reduce((a, b) => a + b, 0)
   const zeros = (k) => Object.values(S.data[k]).filter((v) => v === 0).length
   const linked = new Set(S.linked)
-  const shown = Object.keys(S.data).sort((a, b) => a.localeCompare(b)).filter((k) =>
-    (filter === 'all' || (filter === 'zero' && (zeros(k) || !total(k))) || (filter === 'kitsu' && linked.has(k)) || (filter === 'manual' && !linked.has(k)))
-    && [k, ...Object.keys(S.data[k])].some((t) => t.toLowerCase().includes(search.toLowerCase())))
-  if (!S.data[selected]) selected = shown[0] ?? ''
+  const status = (k) => !Object.keys(S.data[k]).length ? 'nobody' : zeros(k) ? 'zero' : 'done'
+  const meta = (k) => S.entries[k] ?? { auto: {}, locks: {} }
+  const sources = { kitsu: (k) => linked.has(k), manual: (k) => !linked.has(k), global: (k) => Object.keys(meta(k).auto).length > 0, edited: (k) => Object.keys(meta(k).locks).length > 0 }
+  const shown = Object.keys(S.data).sort((a, b) => a.localeCompare(b)).filter((k) => {
+    const people = Object.keys(S.data[k]), [asset, department] = split(k)
+    return (!F.asset || asset === F.asset) && (!F.department || department === F.department)
+      && (!F.person.trim() || people.some((p) => has(p, F.person)))
+      && (!F.status || status(k) === F.status) && (!F.source || sources[F.source](k))
+      && (!F.search.trim() || [k, ...people].some((t) => has(t, F.search)))
+  })
+  // An entry just edited stays open even if it no longer matches the filters.
+  if (!shown.includes(selected) && !(S.data[selected] && justEdited === selected)) selected = shown[0] ?? ''
   const hidden = Object.keys(S.entries).filter((k) => S.entries[k].hidden && linked.has(k))
   const newName = h('input', { placeholder: 'e.g. Cat_Textures' })
-  return h('div', { className: 'split' },
+  return h('div', {}, filterBar(shown), h('div', { className: 'split' },
     h('section', {},
-      h('div', { className: 'row' },
-        field('Search asset or person', h('input', { id: 'search', type: 'search', value: search, oninput: (e) => { search = e.target.value; render() } })),
-        field('Show', h('select', { onchange: (e) => { filter = e.target.value; render() } },
-          options([['all', 'All'], ['zero', 'Credits still at zero'], ['kitsu', 'Linked to Kitsu'], ['manual', 'Not in Kitsu']], filter)))),
-      h('div', { className: 'list', id: 'list' }, shown.map((k) => h('button', { 'aria-pressed': k === selected, onclick: () => { selected = k; render() } },
+      h('div', { className: 'list', id: 'list' }, shown.map((k) => h('button', { 'aria-pressed': k === selected, onclick: () => { selected = k; justEdited = ''; render() } },
         k, zeros(k) || !total(k) ? h('span', { className: 'warn' }, zeros(k) ? `${zeros(k)} at 0` : 'empty') : h('span', { className: 'muted' }, total(k).toFixed(2))))),
       !shown.length && h('p', { className: 'muted' }, 'Nothing matches.'),
       h('form', { className: 'row', onsubmit: async (e) => {
         e.preventDefault()
         const name = newName.value
         if (await act({ op: 'addEntry', entry: name }, 'Entry added')) {
-          selected = Object.keys(S.data).at(-1); search = ''; filter = 'all'; render()
+          selected = Object.keys(S.data).at(-1); F = { ...NO_FILTERS }; render()
         }
       } }, field('New entry', newName), h('button', {}, 'Add')),
       hidden.length > 0 && h('details', {}, h('summary', {}, `Deleted Kitsu entries (${hidden.length})`),
         hidden.map((k) => h('div', { className: 'row' }, k, h('button', { onclick: () => act({ op: 'restoreEntry', entry: k }, 'Restored') }, 'Restore'))))),
-    selected ? entryEditor(linked.has(selected)) : h('section', {}, 'Select an entry.'))
+    selected ? entryEditor(linked.has(selected)) : h('section', {}, 'Select an entry.')))
 }
 function entryEditor(isLinked) {
   const people = Object.entries(S.data[selected]), meta = S.entries[selected] ?? { auto: {}, locks: {}, seeded: [] }
@@ -245,16 +275,35 @@ function previewBox() {
 }
 
 function render() {
-  const scroll = $('list')?.scrollTop, inSearch = document.activeElement?.id === 'search', caret = inSearch && document.activeElement.selectionStart
-  $('nav').replaceChildren(...Object.entries(PAGES).map(([id, label]) => h('button', { ...(id === page ? { 'aria-current': 'page' } : {}), onclick: () => { page = id; render() } }, label)))
+  const scroll = $('list')?.scrollTop, focused = document.activeElement?.id, caret = document.activeElement?.selectionStart
+  $('nav').replaceChildren(...Object.entries(PAGES).map(([id, label]) => h('button', { ...(id === page ? { 'aria-current': 'page' } : {}), onclick: () => { page = id; render(); if (id === 'report' && !reportData) loadReport() } }, label)))
   $('status').textContent = S.syncError ? 'Automatic update failed, see Kitsu' : S.lastSync ? `Updated ${new Date(S.lastSync).toLocaleString()}` : 'Never updated from Kitsu'
   $('status').className = S.syncError ? 'bad' : 'muted'
   const names = [...new Set([...Object.values(S.data).flatMap(Object.keys), ...S.people.map((p) => p.json)])].sort()
   $('names').replaceChildren(...names.map((value) => h('option', { value })))
+  // The report stays loaded while hidden, so purchases typed in it are not lost.
+  $('report').hidden = page !== 'report'
+  $('main').hidden = page === 'report'
+  $('refresh').hidden = !reportData || reportData === JSON.stringify(S.data)
+  if (page === 'report') return
   $('main').replaceChildren({ credits: creditsPage, globals: globalsPage, kitsu: kitsuPage }[page]())
   if (scroll && $('list')) $('list').scrollTop = scroll
-  if (inSearch && $('search')) { $('search').focus(); $('search').setSelectionRange(caret, caret) }
+  if (focused?.startsWith('filter-') && $(focused)) {
+    $(focused).focus()
+    if ($(focused).tagName === 'INPUT') $(focused).setSelectionRange(caret, caret)
+  }
 }
+async function loadReport() {
+  say('Loading the report…')
+  try {
+    await api('/api/report', {})
+    reportData = JSON.stringify(S.data)
+    document.querySelector('#report iframe').src = '/report/?' + Date.now()
+    say('Report loaded')
+    render()
+  } catch (error) { say(error.message, true) }
+}
+$('refresh').onclick = loadReport
 $('sync').onclick = async () => {
   page = 'kitsu'
   if (!S.configured) return render()

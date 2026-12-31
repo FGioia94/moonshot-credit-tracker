@@ -184,3 +184,5 @@ cython_debug/
 backups/auto/
 # Credit manager: saved Kitsu login
 manager/login.json
+# Credit manager: local build of the report tab
+manager/report/

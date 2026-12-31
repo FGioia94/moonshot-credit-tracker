@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import threading
 import time
 import webbrowser
@@ -19,6 +20,32 @@ import kitsu
 ROOT = Path(__file__).resolve().parent.parent
 UI = Path(__file__).resolve().parent / "ui" / "index.html"
 KEEP_BACKUPS = 50
+
+# The report is the existing calculator, built from its own source and never changed here.
+CALCULATOR = ROOT / "ui" / "calculator"
+REPORT = Path(__file__).resolve().parent / "report"
+REPORT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+report_lock = threading.Lock()
+
+
+def build_report():
+    """Build the calculator if its source changed since the last build."""
+    with report_lock:
+        sources = [CALCULATOR / "index.html", CALCULATOR / "package.json", CALCULATOR / "vite.config.js",
+                   *(p for p in (CALCULATOR / "src").rglob("*") if p.is_file())]
+        built = REPORT / "index.html"
+        if built.exists() and built.stat().st_mtime >= max(p.stat().st_mtime for p in sources):
+            return
+        npm = shutil.which("npm")
+        if not npm:
+            raise core.CreditError("The report needs Node.js installed on this computer")
+        steps = [] if (CALCULATOR / "node_modules").exists() else [[npm, "ci"]]
+        steps.append([npm, "run", "build", "--", "--base=./", f"--outDir={REPORT}", "--emptyOutDir"])
+        for step in steps:
+            done = subprocess.run(step, cwd=CALCULATOR, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+            if done.returncode:
+                raise core.CreditError("The report could not be built: " + (done.stderr or done.stdout)[-400:])
 
 
 class Store:
@@ -152,6 +179,15 @@ def make_handler(store, port):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
+        def report(self):
+            name = self.path.split("?")[0].removeprefix("/report/") or "index.html"
+            if name == "assets_data.json":  # always the live credits, not the built copy
+                return self.reply(200, store.data_file.read_bytes())
+            file = (REPORT / name).resolve()
+            if not file.is_relative_to(REPORT) or not file.is_file() or file.suffix not in REPORT_TYPES:
+                return self.reply(404, {"error": "Not found"})
+            self.reply(200, file.read_bytes(), REPORT_TYPES[file.suffix])
+
         def reply(self, code, body, kind="application/json"):
             payload = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
@@ -190,6 +226,8 @@ def make_handler(store, port):
                 self.guarded(store.view)
             elif self.path == "/api/projects":
                 self.guarded(lambda: store.client().projects())
+            elif self.path.startswith("/report/"):
+                self.report()
             else:
                 self.reply(404, {"error": "Not found"})
 
@@ -204,6 +242,9 @@ def make_handler(store, port):
                 body = json.loads(raw or b"{}")
                 if self.path == "/api/login":
                     return store.login(body)
+                if self.path == "/api/report":
+                    build_report()
+                    return {}
                 if self.path == "/api/logout":
                     return store.logout()
                 dry = bool(body.get("dry"))
