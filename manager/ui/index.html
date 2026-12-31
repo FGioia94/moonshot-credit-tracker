@@ -199,7 +199,7 @@ function kitsuPage() {
         h('label', { className: 'check' }, auto, 'Update from Kitsu while this tool is open, every'), minutes, 'minutes', h('button', {}, 'Save')),
       S.syncError && h('p', { className: 'bad' }, `Last automatic update failed: ${S.syncError}`)),
     h('section', {}, h('h2', {}, 'Departments'),
-      h('p', { className: 'muted' }, 'Each task type becomes one entry per asset, such as Cat_Textures. Give two task types the same name to join them in one entry.'),
+      h('p', { className: 'muted' }, 'Task types with the same name in the JSON share one entry per asset, such as Cat_Textures. Change a name to join or split them.'),
       Object.keys(S.departments).length ? table(['Kitsu task type', 'Name in the JSON', 'Create entries'], Object.entries(S.departments).map(([type, d]) => {
         const suffix = h('input', { value: d.suffix, 'aria-label': `Name for ${type}` }), on = h('input', { type: 'checkbox', checked: d.enabled, 'aria-label': `Create entries for ${type}` })
         const save = () => act({ op: 'saveDepartment', type, suffix: suffix.value, enabled: on.checked })

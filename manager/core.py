@@ -12,8 +12,12 @@ import unicodedata
 import uuid
 from collections import Counter
 
-KNOWN_SUFFIXES = [("model", "Model"), ("textur", "Textures"), ("lookdev", "Lookdev"),
-                  ("rig", "Rig"), ("anim", "Animation"), ("cfx", "CFX"), ("groom", "Groom")]
+# How a word in a Kitsu task type or department (at the start of a word) is named in the JSON.
+KNOWN_SUFFIXES = [("model", "Model"), ("sculpt", "Model"), ("retopo", "Model"),
+                  ("textur", "Textures"), ("lookdev", "Lookdev"), ("look dev", "Lookdev"),
+                  ("rig", "Rig"), ("skinning", "Rig"), ("anim", "Animation"),
+                  ("cfx", "CFX"), ("muscle", "CFX"), ("sim", "CFX"),
+                  ("groom", "Groom"), ("hair", "Groom"), ("fur", "Groom")]
 
 
 class CreditError(Exception):
@@ -42,9 +46,14 @@ def tidy(name):
     return "_".join(w[0].upper() + w[1:] for w in words)
 
 
-def default_suffix(type_name):
-    low = norm(type_name)
-    return next((s for key, s in KNOWN_SUFFIXES if key in low), tidy(type_name))
+def default_suffix(type_name, department=""):
+    """From the task type if its name says it, else from its Kitsu department."""
+    for name in (type_name, department):
+        words = " " + re.sub(r"[\W_]+", " ", name.lower())
+        for key, suffix in KNOWN_SUFFIXES:
+            if " " + key in words:
+                return suffix
+    return tidy(department or type_name)
 
 
 class Names:
@@ -183,7 +192,7 @@ def merge_tasks(data, state, fetched):
     """Store the tasks just read from Kitsu."""
     for task in fetched.values():
         state["departments"].setdefault(
-            task["type"], {"suffix": default_suffix(task["type"]), "enabled": True})
+            task["type"], {"suffix": default_suffix(task["type"], task["department"]), "enabled": True})
     _, grouped = group_tasks(data, state)
     credited = {id(t) for key, tasks in grouped.items() for t in tasks
                 if any(data.get(key, {}).values())}

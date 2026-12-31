@@ -24,7 +24,9 @@ First time: copy `manager/.env.example` to `manager/.env` and fill in the Kitsu 
 token. Then open **Kitsu**, choose the productions, and press **Check Kitsu**. You see every change
 before it is applied.
 
-- Each Kitsu task type becomes one entry per asset (`Cat_Textures`), with everyone assigned at zero.
+- Each department becomes one entry per asset (`Cat_Textures`), with everyone assigned at zero. The
+  **Kitsu** page shows which task type goes to which entry, and you can change it there.
+- Use a Kitsu account that can see every task (manager or higher), otherwise some people are missing.
 - A **global credit** gives a person a fixed credit on every task of a department from a date on.
 - Values typed by hand, in the tool or directly in the file, are never overwritten.
 - With the automatic update on, new tasks, assets and assignments arrive while the tool is open.

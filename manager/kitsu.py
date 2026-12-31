@@ -70,7 +70,9 @@ class Kitsu:
 
     def tasks(self, project_ids):
         """Every asset task of the given projects, flattened to what credits need."""
-        types = {t["id"]: t["name"] for t in self._request("/data/task-types")}
+        departments = {d["id"]: d["name"] for d in self._request("/data/departments")}
+        types = {t["id"]: (t["name"], departments.get(t.get("department_id"), ""))
+                 for t in self._request("/data/task-types")}
         people = {}
         for p in self._request("/data/persons"):
             name = p.get("full_name") or f"{p.get('first_name', '')} {p.get('last_name', '')}"
@@ -86,7 +88,8 @@ class Kitsu:
                 result[t["id"]] = {
                     "project": project_id,
                     "asset": assets[t["entity_id"]],
-                    "type": types[t["task_type_id"]],
+                    "type": types[t["task_type_id"]][0],
+                    "department": types[t["task_type_id"]][1],
                     "created": (t.get("created_at") or "")[:10],
                     "start": (t.get("real_start_date") or t.get("start_date") or "")[:10],
                     "people": sorted(people[i] for i in t.get("assignees") or [] if i in people),

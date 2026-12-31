@@ -21,7 +21,10 @@ class FakeKitsu:
         self.tasks, self.requests = [], []
         self.db = {
             "/api/data/projects/open": [{"id": "p1", "name": "Shop"}],
-            "/api/data/task-types": [{"id": "mod", "name": "Modeling"}, {"id": "tex", "name": "Texturing"}],
+            "/api/data/task-types": [{"id": "mod", "name": "Modeling"}, {"id": "tex", "name": "Texturing"},
+                                     {"id": "idle", "name": "Idle", "department_id": "d1"},
+                                     {"id": "polish", "name": "Polish", "department_id": "d1"}],
+            "/api/data/departments": [{"id": "d1", "name": "Animation"}],
             "/api/data/persons": [{"id": "ann", "full_name": "Ann Bee"}, {"id": "bob", "full_name": "bob  Cee"},
                                   {"id": "eve", "full_name": "Eve Dee"}],
             "/api/data/assets": [{"id": "cat", "name": "cat"}, {"id": "lion", "name": "lion male"},
@@ -88,6 +91,15 @@ class ManagerTest(unittest.TestCase):
             "Cat_Textures": {"Bob Cee": 0.0}, "Lion_Male_Textures": {}})
         self.assertEqual(self.store.sync(), [])
         self.assertIn(b"\r\n", (self.dir / "data.json").read_bytes())
+
+    def test_task_types_of_one_department_share_an_entry(self):
+        self.fake.task("1", "cat", "idle", ["ann"], OLD)
+        self.fake.task("2", "cat", "polish", ["bob"], NEW)
+        self.store.sync()
+        self.rule(department="Animation")
+        self.assertEqual(self.json()["Cat_Animation"], {"Ann Bee": 0.0, "Bob Cee": 0.0, "Gil": 0.2})
+        self.assertEqual(core.default_suffix("Lookdev", "Surfacing"), "Lookdev")
+        self.assertEqual(core.default_suffix("Surfacing", "Surfacing"), "Surfacing")
 
     def test_dry_run_writes_nothing(self):
         self.fake.task("1", "cat", "tex", ["ann"])
