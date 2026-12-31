@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit Manager</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f5f6f8, #16181d); --panel: light-dark(#fff, #1f2229);
+  --line: light-dark(#d9dce3, #353a45); --text: light-dark(#1c1f26, #e8eaf0); --muted: light-dark(#5d6473, #9ba3b4);
+  --accent: light-dark(#2f5fe0, #7ea0ff); --on-accent: light-dark(#fff, #10131a); --bad: light-dark(#b3261e, #ff9a92);
+  --warn: light-dark(#8a5300, #f0bd6b); --pick: light-dark(#e6edff, #2a3350); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 { font-size: 18px; margin: 0; } h2 { font-size: 16px; margin: 0 0 4px; }
+nav { display: flex; gap: 4px; flex: 1; }
+main { max-width: 1200px; margin: 0 auto; padding: 20px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+button, input, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; } button:hover { border-color: var(--accent); } button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+nav button { border-color: transparent; background: none; } nav button[aria-current=page] { background: var(--pick); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+p { margin: 4px 0 12px; } .muted { color: var(--muted); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 10px 0; }
+label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); } label > * { color: var(--text); font-size: 15px; }
+label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 15px; }
+table { width: 100%; border-collapse: collapse; } th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 500; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); } td.end { text-align: right; } .scroll { overflow-x: auto; }
+input[type=number] { width: 90px; font-variant-numeric: tabular-nums; }
+.split { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 16px; align-items: start; }
+.list { max-height: 65vh; overflow: auto; margin: 10px -8px 0; }
+.list button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-color: transparent; }
+.list button[aria-pressed=true] { background: var(--pick); }
+#message { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 90vw; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; box-shadow: 0 4px 16px #0004; }
+#message:empty { display: none; }
+@media (max-width: 760px) { .split { grid-template-columns: 1fr; } .list { max-height: 35vh; } }
+</style>
+</head>
+<body>
+<header><h1>Credit Manager</h1><nav id="nav"></nav><span id="status" class="muted"></span>
+<button id="sync" class="main">Check Kitsu</button></header>
+<main id="main"></main>
+<div id="message" role="status"></div>
+<datalist id="names"></datalist>
+<script>
+const $ = (id) => document.getElementById(id)
+const PAGES = { credits: 'Credits', globals: 'Global credits', kitsu: 'Kitsu' }
+let S = null, page = 'credits', selected = '', search = '', filter = 'all', editing = null, preview = null, projects = null, timer
+
+// All text goes through textContent, so names from Kitsu can never become markup.
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else if (k in el && k !== 'list') el[k] = v
+    else el.setAttribute(k, v)
+  }
+  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false))
+  return el
+}
+const field = (label, input) => h('label', {}, label, input)
+const options = (values, current) => values.map((v) => {
+  const [value, label] = Array.isArray(v) ? v : [v, v]
+  return h('option', { value, selected: value === current }, label)
+})
+const table = (heads, rows) => h('div', { className: 'scroll' }, h('table', {},
+  h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))), h('tbody', {}, rows)))
+
+function say(text, bad) {
+  $('message').textContent = text
+  $('message').className = bad ? 'bad' : ''
+  clearTimeout(timer)
+  timer = setTimeout(() => { $('message').textContent = '' }, bad ? 9000 : 3500)
+}
+async function api(path, body) {
+  const response = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const answer = await response.json()
+  if (!response.ok) throw new Error(answer.error)
+  return answer
+}
+async function load() { S = await api('/api/state'); render() }
+async function act(body, done) {
+  try {
+    const { changes } = await api('/api/op', body)
+    await load()
+    say(done ?? 'Saved')
+    return changes
+  } catch (error) { say(error.message, true); await load() }
+}
+const num = (value) => value.trim() === '' ? NaN : Number(value.replace(',', '.'))
+
+// ---- pages ----
+function creditsPage() {
+  const total = (k) => Object.values(S.data[k]).reduce((a, b) => a + b, 0)
+  const zeros = (k) => Object.values(S.data[k]).filter((v) => v === 0).length
+  const linked = new Set(S.linked)
+  const shown = Object.keys(S.data).sort((a, b) => a.localeCompare(b)).filter((k) =>
+    (filter === 'all' || (filter === 'zero' && (zeros(k) || !total(k))) || (filter === 'kitsu' && linked.has(k)) || (filter === 'manual' && !linked.has(k)))
+    && [k, ...Object.keys(S.data[k])].some((t) => t.toLowerCase().includes(search.toLowerCase())))
+  if (!S.data[selected]) selected = shown[0] ?? ''
+  const hidden = Object.keys(S.entries).filter((k) => S.entries[k].hidden && linked.has(k))
+  const newName = h('input', { placeholder: 'e.g. Cat_Textures' })
+  return h('div', { className: 'split' },
+    h('section', {},
+      h('div', { className: 'row' },
+        field('Search asset or person', h('input', { id: 'search', type: 'search', value: search, oninput: (e) => { search = e.target.value; render() } })),
+        field('Show', h('select', { onchange: (e) => { filter = e.target.value; render() } },
+          options([['all', 'All'], ['zero', 'Credits still at zero'], ['kitsu', 'Linked to Kitsu'], ['manual', 'Not in Kitsu']], filter)))),
+      h('div', { className: 'list', id: 'list' }, shown.map((k) => h('button', { 'aria-pressed': k === selected, onclick: () => { selected = k; render() } },
+        k, zeros(k) || !total(k) ? h('span', { className: 'warn' }, zeros(k) ? `${zeros(k)} at 0` : 'empty') : h('span', { className: 'muted' }, total(k).toFixed(2))))),
+      !shown.length && h('p', { className: 'muted' }, 'Nothing matches.'),
+      h('form', { className: 'row', onsubmit: async (e) => {
+        e.preventDefault()
+        const name = newName.value
+        if (await act({ op: 'addEntry', entry: name }, 'Entry added')) {
+          selected = Object.keys(S.data).at(-1); search = ''; filter = 'all'; render()
+        }
+      } }, field('New entry', newName), h('button', {}, 'Add')),
+      hidden.length > 0 && h('details', {}, h('summary', {}, `Deleted Kitsu entries (${hidden.length})`),
+        hidden.map((k) => h('div', { className: 'row' }, k, h('button', { onclick: () => act({ op: 'restoreEntry', entry: k }, 'Restored') }, 'Restore'))))),
+    selected ? entryEditor(linked.has(selected)) : h('section', {}, 'Select an entry.'))
+}
+function entryEditor(isLinked) {
+  const people = Object.entries(S.data[selected]), meta = S.entries[selected] ?? { auto: {}, locks: {}, seeded: [] }
+  const sum = people.reduce((a, [, v]) => a + v, 0), entry = selected
+  const removed = Object.keys(meta.locks).filter((p) => meta.locks[p] === 'removed')
+  const person = h('input', { list: 'names', placeholder: 'Name and surname' }), credit = h('input', { inputMode: 'decimal', size: 6, value: '0' })
+  const source = (p) => p in meta.auto ? 'Global credit' : meta.seeded.includes(p) ? 'From Kitsu, to fill in' : 'Manual'
+  return h('section', {},
+    h('h2', {}, entry), h('p', { className: 'muted' }, `Total credits ${sum.toFixed(2)}. ${isLinked ? 'Linked to Kitsu.' : 'Not linked to a Kitsu task.'}`),
+    table(['Person', 'Credit', 'Share', 'Source', ''], people.map(([p, v]) => h('tr', {},
+      h('td', {}, p),
+      h('td', {}, h('input', { inputMode: 'decimal', size: 6, value: v, 'aria-label': `Credit for ${p}`,
+        onchange: (e) => act({ op: 'setCredit', entry, person: p, value: num(e.target.value) }) })),
+      h('td', {}, sum ? `${(v / sum * 100).toFixed(1)}%` : '–'),
+      h('td', { className: 'muted' }, source(p)),
+      h('td', { className: 'end' },
+        isLinked && meta.locks[p] && h('button', { title: 'Forget the manual value and use Kitsu and global credits again', onclick: () => act({ op: 'resetPerson', entry, person: p }) }, 'Back to automatic'), ' ',
+        h('button', { 'aria-label': `Remove ${p}`, onclick: () => act({ op: 'removePerson', entry, person: p }, `${p} removed`) }, 'Remove'))))),
+    h('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); act({ op: 'setCredit', entry, person: person.value, value: num(credit.value) }, 'Person added') } },
+      field('Add a person', person), field('Credit', credit), h('button', { className: 'main' }, 'Add')),
+    isLinked && removed.length > 0 && h('div', { className: 'row muted' }, 'Removed by hand:', removed.map((p) => h('button', { onclick: () => act({ op: 'resetPerson', entry, person: p }) }, `Bring back ${p}`))),
+    h('button', { className: 'bad', onclick: () => confirm(`Delete ${entry} and all its credits?`) && act({ op: 'deleteEntry', entry }, 'Entry deleted') }, 'Delete entry'))
+}
+
+function globalsPage() {
+  const r = editing ?? { person: '', department: S.suffixes[0], credit: '', from: new Date().toLocaleDateString('sv'), to: '', basis: 'created' }
+  const f = {
+    person: h('input', { list: 'names', value: r.person, placeholder: 'Name and surname' }),
+    department: h('select', {}, options(S.suffixes, r.department)),
+    credit: h('input', { inputMode: 'decimal', size: 6, value: r.credit }),
+    from: h('input', { type: 'date', value: r.from }), to: h('input', { type: 'date', value: r.to ?? '' }),
+    basis: h('select', {}, options([['created', 'created in Kitsu'], ['start', 'started (start date)']], r.basis)),
+  }
+  const save = async (e) => {
+    e.preventDefault()
+    const op = { op: 'saveRule', rule: { id: r.id, ...Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), credit: num(f.credit.value) } }
+    try {
+      const { changes } = await api('/api/op', { ...op, dry: true })
+      const entries = new Set(changes.map((c) => c.entry)).size
+      if (!confirm(`This changes ${changes.length} credits in ${entries} entries now, and applies to new tasks from then on. Save?`)) return
+      editing = null
+      await act(op, 'Global credit saved')
+    } catch (error) { say(error.message, true) }
+  }
+  return h('div', {},
+    h('section', {}, h('h2', {}, editing ? 'Edit global credit' : 'New global credit'),
+      h('p', { className: 'muted' }, 'This person gets the credit on every task of the department from the start date on. Credits you typed by hand are never overwritten.'),
+      h('form', { onsubmit: save },
+        h('div', { className: 'row' }, field('Person', f.person), field('Department', f.department), field('Credit per entry', f.credit)),
+        h('div', { className: 'row' }, field('For tasks', f.basis), field('From', f.from), field('Until (empty: until further notice)', f.to),
+          h('button', { className: 'main' }, 'Save'), editing && h('button', { type: 'button', onclick: () => { editing = null; render() } }, 'Cancel')))),
+    h('section', {}, h('h2', {}, 'Global credits'),
+      S.rules.length ? table(['Person', 'Department', 'Credit', 'From', 'Until', 'Tasks', ''], S.rules.map((x) => h('tr', {},
+        h('td', {}, x.person), h('td', {}, x.department), h('td', {}, x.credit), h('td', {}, x.from), h('td', {}, x.to ?? 'Further notice'), h('td', {}, x.basis === 'start' ? 'By start date' : 'By creation date'),
+        h('td', { className: 'end' }, h('button', { onclick: () => { editing = x; render() } }, 'Edit'), ' ',
+          h('button', { onclick: () => confirm(`Delete this global credit for ${x.person}? The credits it assigned are taken back. To keep them, set an end date instead.`) && act({ op: 'deleteRule', id: x.id }, 'Deleted') }, 'Delete')))))
+        : h('p', { className: 'muted' }, 'None yet.')))
+}
+
+function kitsuPage() {
+  if (!S.configured) return h('section', {}, h('h2', {}, 'Connect Kitsu'),
+    h('p', {}, 'Copy manager/.env.example to manager/.env, fill in the Kitsu address and a bot token, then reload this page. The file stays on this computer.'))
+  const set = S.settings, minutes = h('input', { type: 'number', min: 1, max: 1440, value: set.minutes })
+  const auto = h('input', { type: 'checkbox', checked: set.autoSync })
+  const alias = (tableName) => (row) => h('tr', {}, h('td', {}, row.kitsu),
+    h('td', {}, h('input', { value: row.json, 'aria-label': `Name in the JSON for ${row.kitsu}`, ...(tableName === 'people' ? { list: 'names' } : {}),
+      onchange: (e) => act({ op: 'setAlias', table: tableName, name: row.kitsu, target: e.target.value }) })),
+    h('td', { className: 'warn' }, row.new ? 'No credits yet: check the spelling' : ''))
+  return h('div', {},
+    preview && previewBox(),
+    h('section', {}, h('h2', {}, 'Productions'),
+      projects ? projects.map((p) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set.projects.includes(p.id),
+        onchange: (e) => act({ op: 'settings', projects: e.target.checked ? [...set.projects, p.id] : set.projects.filter((i) => i !== p.id) }) }), p.name))
+        : h('button', { onclick: async () => { try { projects = await api('/api/projects'); render() } catch (e) { say(e.message, true) } } }, `Choose productions (${set.projects.length} selected)`)),
+    h('section', {}, h('h2', {}, 'Automatic update'),
+      h('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); act({ op: 'settings', autoSync: auto.checked, minutes: Number(minutes.value) }) } },
+        h('label', { className: 'check' }, auto, 'Update from Kitsu while this tool is open, every'), minutes, 'minutes', h('button', {}, 'Save')),
+      S.syncError && h('p', { className: 'bad' }, `Last automatic update failed: ${S.syncError}`)),
+    h('section', {}, h('h2', {}, 'Departments'),
+      h('p', { className: 'muted' }, 'Each task type becomes one entry per asset, such as Cat_Textures. Give two task types the same name to join them in one entry.'),
+      Object.keys(S.departments).length ? table(['Kitsu task type', 'Name in the JSON', 'Create entries'], Object.entries(S.departments).map(([type, d]) => {
+        const suffix = h('input', { value: d.suffix, 'aria-label': `Name for ${type}` }), on = h('input', { type: 'checkbox', checked: d.enabled, 'aria-label': `Create entries for ${type}` })
+        const save = () => act({ op: 'saveDepartment', type, suffix: suffix.value, enabled: on.checked })
+        suffix.onchange = on.onchange = save
+        return h('tr', {}, h('td', {}, type), h('td', {}, suffix), h('td', {}, on))
+      })) : h('p', { className: 'muted' }, 'They appear after the first update.')),
+    S.people.length > 0 && h('section', {}, h('details', { open: S.people.some((p) => p.new) }, h('summary', {}, `People (${S.people.length})`), table(['In Kitsu', 'In the JSON', ''], S.people.map(alias('people'))))),
+    S.assets.length > 0 && h('section', {}, h('details', {}, h('summary', {}, `Assets (${S.assets.length})`), table(['In Kitsu', 'In the JSON', ''], S.assets.map(alias('assets'))))))
+}
+function previewBox() {
+  const line = (c) => c.kind === 'new' ? `New entry ${c.entry}: ${Object.entries(c.people).map(([p, v]) => `${p} ${v}`).join(', ') || 'nobody assigned'}`
+    : c.kind === 'removed' ? `${c.entry} removed (never filled in, no longer in Kitsu)`
+      : c.to === null ? `${c.entry}: ${c.person} removed (${c.from})` : `${c.entry}: ${c.person} ${c.from ?? 'added'} → ${c.to}`
+  return h('section', {}, h('h2', {}, `${preview.length} changes from Kitsu`),
+    h('div', { className: 'list' }, h('ul', {}, preview.map((c) => h('li', {}, line(c))))),
+    h('div', { className: 'row' }, h('button', { className: 'main', onclick: async () => {
+      try { await api('/api/sync', {}); preview = null; await load(); say('Updated from Kitsu') } catch (e) { say(e.message, true) }
+    } }, 'Apply'), h('button', { onclick: () => { preview = null; render() } }, 'Cancel')))
+}
+
+function render() {
+  const scroll = $('list')?.scrollTop, inSearch = document.activeElement?.id === 'search', caret = inSearch && document.activeElement.selectionStart
+  $('nav').replaceChildren(...Object.entries(PAGES).map(([id, label]) => h('button', { ...(id === page ? { 'aria-current': 'page' } : {}), onclick: () => { page = id; render() } }, label)))
+  $('status').textContent = S.syncError ? 'Automatic update failed, see Kitsu' : S.lastSync ? `Updated ${new Date(S.lastSync).toLocaleString()}` : 'Never updated from Kitsu'
+  $('status').className = S.syncError ? 'bad' : 'muted'
+  const names = [...new Set([...Object.values(S.data).flatMap(Object.keys), ...S.people.map((p) => p.json)])].sort()
+  $('names').replaceChildren(...names.map((value) => h('option', { value })))
+  $('main').replaceChildren({ credits: creditsPage, globals: globalsPage, kitsu: kitsuPage }[page]())
+  if (scroll && $('list')) $('list').scrollTop = scroll
+  if (inSearch && $('search')) { $('search').focus(); $('search').setSelectionRange(caret, caret) }
+}
+$('sync').onclick = async () => {
+  page = 'kitsu'
+  if (!S.configured) return render()
+  $('sync').disabled = true
+  try {
+    const { changes } = await api('/api/sync', { dry: true })
+    if (changes.length) { preview = changes; render() }
+    else { await api('/api/sync', {}); preview = null; await load(); say('Already up to date') }
+  } catch (error) { render(); say(error.message, true) } finally { $('sync').disabled = false }
+}
+// Pick up automatic updates, but never while something is being typed.
+setInterval(async () => {
+  if (preview || editing || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return
+  try { const next = await api('/api/state'); if (JSON.stringify(next) !== JSON.stringify(S)) { S = next; render() } } catch { /* server stopped */ }
+}, 15000)
+load().catch((error) => say(error.message, true))
+</script>
+</body>
+</html>

@@ -14,6 +14,28 @@ In the one-of-each scenario, enter the net revenue already available for artist 
 The calculator counts each library asset once, sums all artist credits across those assets,
 and allocates the revenue by each artist's share of the total library credit.
 
+## Credit manager
+
+A separate local tool to create and edit `ui/calculator/public/assets_data.json`, the file the
+calculator reads. It needs only Python. Start it with `credit_manager.bat` or
+`python manager/server.py`, and it opens at `http://localhost:5180`.
+
+First time: copy `manager/.env.example` to `manager/.env` and fill in the Kitsu address and a bot
+token. Then open **Kitsu**, choose the productions, and press **Check Kitsu**. You see every change
+before it is applied.
+
+- Each Kitsu task type becomes one entry per asset (`Cat_Textures`), with everyone assigned at zero.
+- A **global credit** gives a person a fixed credit on every task of a department from a date on.
+- Values typed by hand, in the tool or directly in the file, are never overwritten.
+- With the automatic update on, new tasks, assets and assignments arrive while the tool is open.
+- The tool only reads from Kitsu.
+
+`manager/state.json` holds the global credits and the Kitsu links: commit it with the JSON. Every
+write first saves both files in `backups/auto/` (last 50). To go back, stop the tool and restore
+both files from the same backup. The online calculator changes only when you push to `main`.
+
+Tests: `python -m unittest discover manager`
+
 ## Deploy on GitHub Pages
 
 This repo is configured to deploy the React UI in `ui/calculator` automatically through GitHub Actions.

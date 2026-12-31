@@ -179,3 +179,6 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Credit manager: rolling backups (the named ones in backups/ are kept)
+backups/auto/
