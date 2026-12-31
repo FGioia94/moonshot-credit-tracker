@@ -19,6 +19,9 @@ KNOWN_SUFFIXES = [("model", "Model"), ("sculpt", "Model"), ("retopo", "Model"),
                   ("cfx", "CFX"), ("muscle", "CFX"), ("sim", "CFX"),
                   ("groom", "Groom"), ("hair", "Groom"), ("fur", "Groom")]
 
+# Kitsu departments that get no entries unless switched on in the page.
+SKIPPED_DEPARTMENTS = {"pipeline"}
+
 
 class CreditError(Exception):
     pass
@@ -47,8 +50,9 @@ def tidy(name):
 
 
 def default_suffix(type_name, department=""):
-    """From the task type if its name says it, else from its Kitsu department."""
-    for name in (type_name, department):
+    """From the Kitsu department, or from the task type where the department has
+    no single name in the JSON (Surfacing is split into Textures and Lookdev)."""
+    for name in (department, type_name):
         words = " " + re.sub(r"[\W_]+", " ", name.lower())
         for key, suffix in KNOWN_SUFFIXES:
             if " " + key in words:
@@ -192,7 +196,8 @@ def merge_tasks(data, state, fetched):
     """Store the tasks just read from Kitsu."""
     for task in fetched.values():
         state["departments"].setdefault(
-            task["type"], {"suffix": default_suffix(task["type"], task["department"]), "enabled": True})
+            task["type"], {"suffix": default_suffix(task["type"], task["department"]),
+                           "enabled": norm(task["department"] or task["type"]) not in SKIPPED_DEPARTMENTS})
     _, grouped = group_tasks(data, state)
     credited = {id(t) for key, tasks in grouped.items() for t in tasks
                 if any(data.get(key, {}).values())}

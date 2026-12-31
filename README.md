@@ -27,6 +27,7 @@ the Kitsu address, or a service account or bot token.
 
 - Each department becomes one entry per asset (`Cat_Textures`), with everyone assigned at zero. The
   **Kitsu** page shows which task type goes to which entry, and you can change it there.
+- The Pipeline department is skipped. You can switch any task type on or off in the **Kitsu** page.
 - Use a Kitsu account that can see every task (manager or higher), otherwise some people are missing.
 - A **global credit** gives a person a fixed credit on every task of a department from a date on.
 - Values typed by hand, in the tool or directly in the file, are never overwritten.

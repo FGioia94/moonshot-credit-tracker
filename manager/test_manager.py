@@ -107,6 +107,8 @@ class ManagerTest(unittest.TestCase):
         self.rule(department="Animation")
         self.assertEqual(self.json()["Cat_Animation"], {"Ann Bee": 0.0, "Bob Cee": 0.0, "Gil": 0.2})
         self.assertEqual(core.default_suffix("Lookdev", "Surfacing"), "Lookdev")
+        self.assertEqual(core.default_suffix("Muscle UV", "Modeling"), "Model")
+        self.assertEqual(core.default_suffix("Fur Lookdev", "Grooming"), "Groom")
         self.assertEqual(core.default_suffix("Surfacing", "Surfacing"), "Surfacing")
 
     @unittest.skipUnless(os.name == "nt", "the login is remembered with Windows encryption")
@@ -127,6 +129,14 @@ class ManagerTest(unittest.TestCase):
         self.assertIn("Cat_Textures", self.json())
         restarted.logout()
         self.assertFalse(restarted.view()["configured"])
+
+    def test_pipeline_department_is_skipped_until_switched_on(self):
+        self.fake.db["/api/data/departments"].append({"id": "d2", "name": "Pipeline"})
+        self.fake.db["/api/data/task-types"].append({"id": "pipe", "name": "Pipeline", "department_id": "d2"})
+        self.fake.task("1", "cat", "pipe", ["eve"])
+        self.assertEqual(self.store.sync(), [])
+        self.op(op="saveDepartment", type="Pipeline", suffix="Pipeline", enabled=True)
+        self.assertEqual(self.json()["Cat_Pipeline"], {"Eve Dee": 0.0})
 
     def test_dry_run_writes_nothing(self):
         self.fake.task("1", "cat", "tex", ["ann"])
